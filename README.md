@@ -5,7 +5,6 @@ MVP web de vitrine de afiliados com foco em eletrônicos (Amazon e Mercado Livre
 ## Rotas principais
 
 - **Vitrine Pública:** `/`
-- **Painel Admin (protegido por `ADMIN_EMAIL` via Google):** `/admin`
 - **Auth.js (Google OAuth):** `/api/auth/[...nextauth]`
 - **API de Captura (OpenGraph):** `POST /api/scrape`
 
