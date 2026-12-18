@@ -1,24 +1,20 @@
 # Andrade — Vitrine de Ofertas de Eletrônicos
 
-MVP web de vitrine de afiliados com foco em eletrônicos (Amazon e Mercado Livre), construído com Next.js (App Router), TypeScript e Tailwind CSS.
+MVP web de vitrine de afiliados com foco em eletrônicos (Amazon e Mercado Livre), login com Google (Auth.js v5) e preferências personalizadas por usuário.
 
 ## Rotas principais
 
 - **Vitrine Pública:** `/`
-- **Painel Admin:** `/admin`
+- **Painel Admin (protegido por `ADMIN_EMAIL` via Google):** `/admin`
+- **Auth.js (Google OAuth):** `/api/auth/[...nextauth]`
 - **API de Captura (OpenGraph):** `POST /api/scrape`
 
-> **Nota:** `ADMIN_AUTH_ENABLED = false` em `src/lib/config.ts` para testes diretos no `/admin`. Para proteger em produção, altere para `true` e configure `NEXT_PUBLIC_ADMIN_PASSCODE`.
+## Configuração local
 
-## Rodar localmente
+1. Copie `.env.example` para `.env.local` e preencha `AUTH_SECRET`, `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET` e `ADMIN_EMAIL`.
+2. Instale e rode:
 
 ```bash
 npm install
 npm run dev
 ```
-
-## Configuração rápida
-
-1. **Telegram:** atualize `telegramUrl` em `src/lib/config.ts`.
-2. **Autenticação Admin:** mude `ADMIN_AUTH_ENABLED` para `true` em `src/lib/config.ts` e defina `NEXT_PUBLIC_ADMIN_PASSCODE`.
-3. **Banco de dados futuro:** substitua a implementação de `productStorage` em `src/lib/storage.ts`.

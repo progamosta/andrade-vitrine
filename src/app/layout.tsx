@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Inter, Plus_Jakarta_Sans } from "next/font/google";
+import { Providers } from "@/components/providers";
 import "./globals.css";
 
 const inter = Inter({
@@ -30,7 +31,7 @@ export default function RootLayout({
   return (
     <html lang="pt-BR" className={`${inter.variable} ${plusJakartaSans.variable}`}>
       <body className="min-h-screen bg-[#FAFAFA] text-[#09090B] antialiased">
-        {children}
+        <Providers>{children}</Providers>
       </body>
     </html>
   );
