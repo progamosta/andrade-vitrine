@@ -9,22 +9,36 @@ export type CategoryType =
 
 export type FilterCategory = "Todos" | CategoryType;
 
-export type SortOption = "recentes" | "menor_preco";
+export type SortOption = "recentes" | "menor_preco" | "melhor_avaliados";
+
+export interface ProductReview {
+  author: string;
+  rating: number; // 0 a 5
+  comment: string;
+  date?: string;
+  photos?: string[]; // URLs das fotos enviadas pelo comprador
+}
 
 export interface Product {
   id: string;
   title: string;
   imageUrl: string;
+  images: string[];
+  videoUrl?: string;
+  description: string;
   category: CategoryType;
   store: StoreType;
   price: number;
   oldPrice?: number;
+  rating?: number;
+  reviewCount?: number;
+  reviews?: ProductReview[];
   affiliateUrl: string;
   curatorNote?: string;
   active: boolean;
   clicks: number;
-  createdAt: string; // ISO string
-  updatedAt: string; // ISO string
+  createdAt: string;
+  updatedAt: string;
 }
 
 export type ProductInput = Omit<
@@ -35,7 +49,14 @@ export type ProductInput = Omit<
 export interface ScrapeResult {
   title?: string;
   imageUrl?: string;
+  images?: string[];
+  videoUrl?: string;
+  description?: string;
   store?: StoreType;
   price?: number;
+  oldPrice?: number;
+  rating?: number;
+  reviewCount?: number;
+  reviews?: ProductReview[];
   warning?: string;
 }

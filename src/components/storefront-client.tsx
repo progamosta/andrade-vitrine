@@ -4,19 +4,21 @@ import * as React from "react";
 import Link from "next/link";
 import { signIn, signOut, useSession } from "next-auth/react";
 import {
+  CheckCircle2,
   ChevronDown,
   LogOut,
   Search,
   Send,
+  ShieldCheck,
   SlidersHorizontal,
   Sparkles,
+  Tag,
   X,
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ProductCard } from "@/components/product-card";
-import { ProductModal } from "@/components/product-modal";
 import { PreferencesModal } from "@/components/preferences-modal";
 import { SITE_CONFIG } from "@/lib/config";
 import { productStorage } from "@/lib/storage";
@@ -65,9 +67,6 @@ export function StorefrontClient() {
   const [search, setSearch] = React.useState("");
   const [category, setCategory] = React.useState<ActiveFilter>("Todos");
   const [sort, setSort] = React.useState<SortOption>("recentes");
-  const [selectedProduct, setSelectedProduct] = React.useState<Product | null>(
-    null
-  );
 
   const [userProfile, setUserProfile] = React.useState<UserProfile | null>(null);
   const [prefsModalOpen, setPrefsModalOpen] = React.useState(false);
@@ -83,7 +82,6 @@ export function StorefrontClient() {
     setHydrated(true);
   }, []);
 
-  // Fluxo automático após login com Google: cadastra ou carrega preferências
   React.useEffect(() => {
     if (sessionStatus === "loading") return;
 
@@ -117,7 +115,6 @@ export function StorefrontClient() {
     }
   }, [session, sessionStatus]);
 
-  // Atalho de teclado "/" para foco na busca
   React.useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (
@@ -133,7 +130,6 @@ export function StorefrontClient() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  // Fecha menu do usuário ao clicar fora
   React.useEffect(() => {
     if (!userMenuOpen) return;
     const onPointerDown = (event: MouseEvent) => {
@@ -179,12 +175,17 @@ export function StorefrontClient() {
       return (
         item.title.toLowerCase().includes(query) ||
         item.category.toLowerCase().includes(query) ||
+        item.description.toLowerCase().includes(query) ||
         getStoreLabel(item.store).toLowerCase().includes(query)
       );
     });
 
     if (sort === "menor_preco") {
       return [...list].sort((a, b) => a.price - b.price);
+    }
+
+    if (sort === "melhor_avaliados") {
+      return [...list].sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0));
     }
 
     return [...list].sort(
@@ -220,54 +221,57 @@ export function StorefrontClient() {
     "Conta";
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#FAFAFA]">
-      {/* Header fixo (60px) */}
-      <header className="sticky top-0 z-30 h-[60px] border-b border-[#E4E4E7] bg-white/95 backdrop-blur">
-        <div className="mx-auto flex h-full max-w-7xl items-center justify-between gap-2.5 px-4 sm:gap-3 sm:px-6">
+    <div className="flex min-h-screen flex-col bg-[#F5F5F5]">
+      {/* Header marketplace: busca em destaque + ações */}
+      <header className="sticky top-0 z-30 border-b border-[#E4E4E7] bg-white">
+        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-3 px-4 sm:gap-5 sm:px-6">
           <Link
             href="/"
-            className="shrink-0 font-price text-lg font-bold tracking-tight text-[#09090B]"
+            className="flex shrink-0 items-center gap-2 font-price text-xl font-bold tracking-[-0.03em] text-[#09090B]"
           >
-            {SITE_CONFIG.brandName}
+            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#059669] text-sm font-bold text-white">
+              A
+            </span>
+            <span>{SITE_CONFIG.brandName}</span>
           </Link>
 
-          {/* Busca centralizada com atalho / */}
-          <div className="relative mx-auto w-full max-w-md">
+          {/* Barra de busca dominante estilo marketplace */}
+          <div className="relative mx-auto w-full max-w-2xl">
             <Search
-              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#71717A]"
+              className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#71717A]"
               strokeWidth={1.75}
             />
             <Input
               ref={searchInputRef}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Buscar fone, mouse, SSD..."
+              placeholder="Buscar produtos, marcas ou lojas (ex.: Sony, SSD, Amazon)..."
               aria-label="Buscar ofertas"
-              className="h-9 bg-[#FAFAFA] pl-9 pr-12 text-sm"
+              className="h-10 rounded-xl border-[#E4E4E7] bg-[#F5F5F5] pl-10 pr-12 text-sm transition-colors focus-visible:bg-white"
             />
             {search ? (
               <button
                 type="button"
                 onClick={() => setSearch("")}
                 aria-label="Limpar busca"
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 cursor-pointer rounded p-0.5 text-[#71717A] hover:bg-[#E4E4E7] hover:text-[#09090B]"
+                className="absolute right-3 top-1/2 -translate-y-1/2 cursor-pointer rounded-md p-1 text-[#71717A] hover:bg-[#E4E4E7] hover:text-[#09090B]"
               >
                 <X className="h-3.5 w-3.5" strokeWidth={1.75} />
               </button>
             ) : (
-              <kbd className="pointer-events-none absolute right-2.5 top-1/2 hidden -translate-y-1/2 rounded border border-[#E4E4E7] bg-white px-1.5 py-0.5 text-[10px] font-medium text-[#71717A] sm:inline-block">
+              <kbd className="pointer-events-none absolute right-3 top-1/2 hidden -translate-y-1/2 rounded border border-[#E4E4E7] bg-white px-1.5 py-0.5 text-[10px] font-medium text-[#71717A] sm:inline-block">
                 /
               </kbd>
             )}
           </div>
 
-          {/* Ações à direita: Telegram + Login Google / Conta */}
+          {/* Ações direita: Telegram + Conta Google */}
           <div className="flex shrink-0 items-center gap-2">
             <a
               href={SITE_CONFIG.telegramUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#E4E4E7] bg-white px-2.5 text-xs font-medium text-[#09090B] transition-colors hover:bg-[#F4F4F5] sm:px-3"
+              className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-[#E4E4E7] bg-white px-2.5 text-xs font-medium text-[#09090B] transition-colors hover:bg-[#F5F5F5] sm:px-3"
               title="Grupo no Telegram"
             >
               <Send className="h-3.5 w-3.5 text-[#059669]" strokeWidth={1.75} />
@@ -275,13 +279,13 @@ export function StorefrontClient() {
             </a>
 
             {sessionStatus === "loading" ? (
-              <Skeleton className="h-9 w-24 rounded-lg" />
+              <Skeleton className="h-10 w-24 rounded-lg" />
             ) : session?.user ? (
               <div className="relative" ref={userMenuRef}>
                 <button
                   type="button"
                   onClick={() => setUserMenuOpen((prev) => !prev)}
-                  className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-lg border border-[#E4E4E7] bg-white px-2.5 text-xs font-medium text-[#09090B] transition-colors hover:bg-[#F4F4F5]"
+                  className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-lg border border-[#E4E4E7] bg-white px-2.5 text-xs font-medium text-[#09090B] transition-colors hover:bg-[#F5F5F5]"
                   aria-expanded={userMenuOpen}
                   aria-haspopup="menu"
                 >
@@ -308,9 +312,9 @@ export function StorefrontClient() {
                 {userMenuOpen ? (
                   <div
                     role="menu"
-                    className="absolute right-0 mt-1.5 w-52 overflow-hidden rounded-xl border border-[#E4E4E7] bg-white py-1 shadow-lg"
+                    className="absolute right-0 mt-1.5 w-56 overflow-hidden rounded-xl border border-[#E4E4E7] bg-white py-1 shadow-lg"
                   >
-                    <div className="border-b border-[#F4F4F5] px-3 py-2">
+                    <div className="border-b border-[#F4F4F5] px-3.5 py-2.5">
                       <p className="truncate text-xs font-semibold text-[#09090B]">
                         {session.user.name || firstName}
                       </p>
@@ -326,7 +330,7 @@ export function StorefrontClient() {
                         setIsOnboarding(false);
                         setPrefsModalOpen(true);
                       }}
-                      className="flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-left text-xs text-[#09090B] hover:bg-[#F4F4F5]"
+                      className="flex w-full cursor-pointer items-center gap-2 px-3.5 py-2 text-left text-xs text-[#09090B] hover:bg-[#F5F5F5]"
                     >
                       <SlidersHorizontal
                         className="h-3.5 w-3.5 text-[#71717A]"
@@ -341,7 +345,7 @@ export function StorefrontClient() {
                         setUserMenuOpen(false);
                         signOut({ callbackUrl: "/" });
                       }}
-                      className="flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-left text-xs text-red-600 hover:bg-red-50"
+                      className="flex w-full cursor-pointer items-center gap-2 px-3.5 py-2 text-left text-xs text-red-600 hover:bg-red-50"
                     >
                       <LogOut className="h-3.5 w-3.5" strokeWidth={1.75} />
                       Sair
@@ -353,7 +357,7 @@ export function StorefrontClient() {
               <button
                 type="button"
                 onClick={() => signIn("google")}
-                className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-[#E4E4E7] bg-white px-2.5 text-xs font-medium text-[#09090B] transition-colors hover:bg-[#F4F4F5] sm:px-3"
+                className="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-lg border border-[#E4E4E7] bg-white px-2.5 text-xs font-medium text-[#09090B] transition-colors hover:bg-[#F5F5F5] sm:px-3"
               >
                 <GoogleIcon />
                 <span className="hidden sm:inline">Entrar com Google</span>
@@ -362,77 +366,97 @@ export function StorefrontClient() {
             )}
           </div>
         </div>
+
+        {/* Barra de categorias estilo Mercado Livre */}
+        <div className="border-t border-zinc-100 bg-white">
+          <div className="mx-auto flex max-w-7xl flex-col gap-2 px-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+            <nav
+              aria-label="Categorias de produtos"
+              className="no-scrollbar flex items-center gap-1 overflow-x-auto"
+            >
+              {filterOptions.map((option) => {
+                const active = category === option;
+                const isForYou = option === "Para você";
+                return (
+                  <button
+                    key={option}
+                    type="button"
+                    onClick={() => setCategory(option)}
+                    className={cn(
+                      "relative inline-flex shrink-0 cursor-pointer items-center gap-1.5 border-b-2 px-3 py-2.5 text-xs font-medium transition-colors",
+                      active
+                        ? isForYou
+                          ? "border-[#059669] text-[#059669]"
+                          : "border-[#059669] text-zinc-900"
+                        : isForYou
+                        ? "border-transparent text-[#059669]/80 hover:text-[#059669]"
+                        : "border-transparent text-zinc-500 hover:text-zinc-900"
+                    )}
+                  >
+                    {isForYou ? (
+                      <Sparkles className="h-3 w-3" strokeWidth={1.75} />
+                    ) : null}
+                    {option}
+                  </button>
+                );
+              })}
+            </nav>
+
+            <div className="flex shrink-0 items-center justify-between gap-3 py-1.5 sm:justify-end sm:py-0">
+              <span className="font-price text-xs text-zinc-500">
+                {hydrated
+                  ? `${filteredProducts.length} ${
+                      filteredProducts.length === 1 ? "oferta" : "ofertas"
+                    }`
+                  : "Carregando..."}
+              </span>
+              <Select
+                aria-label="Ordenar ofertas"
+                value={sort}
+                onChange={(e) => setSort(e.target.value as SortOption)}
+                className="h-8 border-zinc-200/80 bg-zinc-50 text-xs"
+              >
+                <option value="recentes">Mais recentes</option>
+                <option value="menor_preco">Menor preço</option>
+                <option value="melhor_avaliados">Melhor avaliados</option>
+              </Select>
+            </div>
+          </div>
+        </div>
       </header>
 
-      {/* Hero compacto */}
-      <section className="border-b border-[#E4E4E7] bg-white">
-        <div className="mx-auto flex max-w-7xl flex-col justify-center px-4 py-5 sm:px-6 sm:py-6">
-          <h1 className="text-xl font-bold tracking-tight text-[#09090B] sm:text-2xl">
-            Curadoria diária de eletrônicos em oferta
-          </h1>
-          <p className="mt-1 text-sm text-[#71717A]">
-            Achados verificados com preço direto na Amazon e no Mercado Livre.
-          </p>
+      {/* Faixa enxuta de proposta e confiança */}
+      <section className="border-b border-[#E4E4E7] bg-[#FAFAFA]">
+        <div className="mx-auto flex max-w-7xl flex-col justify-between gap-2 px-4 py-3.5 sm:flex-row sm:items-center sm:px-6">
+          <div>
+            <h1 className="text-base font-bold tracking-[-0.02em] text-[#09090B] sm:text-lg">
+              Ofertas verificadas de eletrônicos
+            </h1>
+            <p className="text-xs text-[#71717A]">
+              Clique em qualquer produto para ver galeria, descrição e avaliações antes de comprar.
+            </p>
+          </div>
+          <div className="hidden items-center gap-4 text-xs text-[#71717A] md:flex">
+            <span className="inline-flex items-center gap-1.5">
+              <ShieldCheck className="h-4 w-4 text-[#059669]" strokeWidth={1.75} />
+              Lojas oficiais
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <Tag className="h-4 w-4 text-[#059669]" strokeWidth={1.75} />
+              Menor preço monitorado
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <CheckCircle2 className="h-4 w-4 text-[#059669]" strokeWidth={1.75} />
+              Curadoria diária
+            </span>
+          </div>
         </div>
       </section>
 
-      {/* Barra de filtros sticky */}
-      <div className="sticky top-[60px] z-20 border-b border-[#E4E4E7] bg-[#FAFAFA]/95 backdrop-blur">
-        <div className="mx-auto flex max-w-7xl flex-col gap-2.5 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-6">
-          <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5 sm:pb-0">
-            {filterOptions.map((option) => {
-              const active = category === option;
-              const isForYou = option === "Para você";
-              return (
-                <button
-                  key={option}
-                  type="button"
-                  onClick={() => setCategory(option)}
-                  className={cn(
-                    "inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors",
-                    active
-                      ? isForYou
-                        ? "border-[#059669] bg-[#059669] text-white"
-                        : "border-[#09090B] bg-[#09090B] text-white"
-                      : isForYou
-                      ? "border-emerald-200 bg-[#ECFDF5] text-[#065F46] hover:border-[#059669]"
-                      : "border-[#E4E4E7] bg-white text-[#71717A] hover:border-[#D4D4D8] hover:text-[#09090B]"
-                  )}
-                >
-                  {isForYou ? (
-                    <Sparkles className="h-3 w-3" strokeWidth={1.75} />
-                  ) : null}
-                  {option}
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="flex shrink-0 items-center justify-between gap-3 sm:justify-end">
-            <span className="text-xs text-[#71717A]">
-              {hydrated
-                ? `${filteredProducts.length} ${
-                    filteredProducts.length === 1 ? "oferta" : "ofertas"
-                  }`
-                : "Carregando..."}
-            </span>
-            <Select
-              aria-label="Ordenar ofertas"
-              value={sort}
-              onChange={(e) => setSort(e.target.value as SortOption)}
-              className="h-8 text-xs"
-            >
-              <option value="recentes">Mais recentes</option>
-              <option value="menor_preco">Menor preço</option>
-            </Select>
-          </div>
-        </div>
-      </div>
-
-      {/* Grid responsivo de ofertas */}
+      {/* Grid principal de produtos */}
       <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6">
         {category === "Para você" && userProfile ? (
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-[#ECFDF5] px-3.5 py-2 text-xs text-[#065F46]">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-[#ECFDF5] px-4 py-2.5 text-xs text-[#065F46]">
             <span>
               Mostrando ofertas pelas suas preferências
               {userProfile.preferredCategories.length > 0
@@ -458,7 +482,7 @@ export function StorefrontClient() {
         ) : null}
 
         {!hydrated ? (
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {Array.from({ length: 8 }).map((_, idx) => (
               <div
                 key={idx}
@@ -473,12 +497,12 @@ export function StorefrontClient() {
             ))}
           </div>
         ) : filteredProducts.length === 0 ? (
-          <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-[#E4E4E7] bg-white px-6 py-14 text-center">
-            <p className="text-sm font-medium text-[#09090B]">
+          <div className="flex flex-col items-center justify-center rounded-xl border border-[#E4E4E7] bg-white px-6 py-16 text-center">
+            <p className="text-sm font-semibold text-[#09090B]">
               Nenhuma oferta encontrada para esse filtro.
             </p>
             <p className="mt-1 text-xs text-[#71717A]">
-              Tente limpar a busca ou selecionar outra categoria.
+              Limpe a busca ou troque de categoria para ver todos os produtos.
             </p>
             <button
               type="button"
@@ -486,18 +510,17 @@ export function StorefrontClient() {
                 setSearch("");
                 setCategory("Todos");
               }}
-              className="mt-4 cursor-pointer rounded-lg border border-[#E4E4E7] bg-white px-3.5 py-2 text-xs font-medium text-[#09090B] hover:bg-[#F4F4F5]"
+              className="mt-4 cursor-pointer rounded-lg border border-[#E4E4E7] bg-white px-4 py-2 text-xs font-medium text-[#09090B] hover:bg-[#F5F5F5]"
             >
               Ver todas as ofertas
             </button>
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {filteredProducts.map((product) => (
               <ProductCard
                 key={product.id}
                 product={product}
-                onSelect={setSelectedProduct}
                 onCtaClick={handleCtaClick}
               />
             ))}
@@ -506,11 +529,11 @@ export function StorefrontClient() {
       </main>
 
       {/* Rodapé */}
-      <footer className="mt-8 border-t border-[#E4E4E7] bg-white">
+      <footer className="mt-10 border-t border-[#E4E4E7] bg-white">
         <div className="mx-auto flex max-w-7xl flex-col items-start justify-between gap-3 px-4 py-6 text-xs text-[#71717A] sm:flex-row sm:items-center sm:px-6">
           <div className="space-y-1">
-            <p className="font-medium text-[#09090B]">
-              {SITE_CONFIG.brandName} · Vitrine de Ofertas de Eletrônicos
+            <p className="font-semibold text-[#09090B]">
+              {SITE_CONFIG.brandName} · Marketplace Curado de Eletrônicos
             </p>
             <p>
               Participamos de programas de afiliados (Amazon e Mercado Livre).
@@ -535,14 +558,6 @@ export function StorefrontClient() {
         </div>
       </footer>
 
-      {/* Modal / Drawer de detalhes do produto */}
-      <ProductModal
-        product={selectedProduct}
-        onClose={() => setSelectedProduct(null)}
-        onCtaClick={handleCtaClick}
-      />
-
-      {/* Modal de Onboarding / Preferências do usuário */}
       <PreferencesModal
         open={prefsModalOpen}
         onOpenChange={setPrefsModalOpen}

@@ -4,9 +4,9 @@
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   --font-display: var(--font-jakarta), var(--font-inter), ui-sans-serif, system-ui, sans-serif;
 
-  --color-page: #fafafa;
+  --color-page: #f5f5f5;
   --color-surface: #ffffff;
-  --color-media: #f4f4f5;
+  --color-media: #f8f8f9;
   --color-border-subtle: #e4e4e7;
   --color-ink: #09090b;
   --color-ink-muted: #71717a;
@@ -19,12 +19,12 @@
 
 @layer base {
   html {
-    background-color: #fafafa;
+    background-color: #f5f5f5;
     color: #09090b;
   }
 
   body {
-    background-color: #fafafa;
+    background-color: #f5f5f5;
     color: #09090b;
     font-family: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
     -webkit-font-smoothing: antialiased;
@@ -35,6 +35,11 @@
   h3,
   .font-price {
     font-family: var(--font-jakarta), var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  }
+
+  ::selection {
+    background-color: #ecfdf5;
+    color: #065f46;
   }
 }
 

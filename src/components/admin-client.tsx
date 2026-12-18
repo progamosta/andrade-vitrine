@@ -9,6 +9,7 @@ import {
   Pencil,
   Plus,
   Search,
+  Star,
   Trash2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -22,6 +23,7 @@ import { SITE_CONFIG } from "@/lib/config";
 import { productStorage } from "@/lib/storage";
 import {
   CATEGORIES,
+  MAX_REVIEWS,
   detectStoreFromUrl,
   formatPrice,
   getStoreLabel,
@@ -30,6 +32,7 @@ import {
 import type {
   CategoryType,
   Product,
+  ProductReview,
   ScrapeResult,
   StoreType,
 } from "@/lib/types";
@@ -37,23 +40,35 @@ import type {
 interface FormState {
   affiliateUrl: string;
   imageUrl: string;
+  extraImages: string;
+  videoUrl: string;
   title: string;
+  description: string;
   category: CategoryType;
   store: StoreType;
   price: string;
   oldPrice: string;
+  rating: string;
+  reviewCount: string;
   curatorNote: string;
+  reviews: ProductReview[];
 }
 
 const EMPTY_FORM: FormState = {
   affiliateUrl: "",
   imageUrl: "",
+  extraImages: "",
+  videoUrl: "",
   title: "",
+  description: "",
   category: "Periféricos",
   store: "amazon",
   price: "",
   oldPrice: "",
+  rating: "",
+  reviewCount: "",
   curatorNote: "",
+  reviews: [],
 };
 
 export function AdminClient() {
@@ -71,10 +86,25 @@ export function AdminClient() {
   const [editingId, setEditingId] = React.useState<string | null>(null);
   const [listFilter, setListFilter] = React.useState("");
 
+  // Mini-form para adicionar avaliação manual
+  const [newRevAuthor, setNewRevAuthor] = React.useState("");
+  const [newRevRating, setNewRevRating] = React.useState("5");
+  const [newRevComment, setNewRevComment] = React.useState("");
+  const [newRevPhotos, setNewRevPhotos] = React.useState("");
+
   React.useEffect(() => {
     setProducts(productStorage.getAll());
     setHydrated(true);
   }, []);
+
+  const buildImagesList = (mainUrl: string, extraText: string): string[] => {
+    const extras = extraText
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean);
+    const combined = [mainUrl.trim(), ...extras].filter(Boolean);
+    return Array.from(new Set(combined));
+  };
 
   const handleScrape = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -108,15 +138,28 @@ export function AdminClient() {
         return;
       }
 
+      const scrapedImages = data.images ?? (data.imageUrl ? [data.imageUrl] : []);
+      const [firstImg, ...otherImgs] = scrapedImages;
+
       setForm((prev) => ({
         ...prev,
         affiliateUrl: target,
         title: data.title || prev.title,
-        imageUrl: data.imageUrl || prev.imageUrl,
+        imageUrl: firstImg || prev.imageUrl,
+        extraImages:
+          otherImgs.length > 0 ? otherImgs.join("\n") : prev.extraImages,
+        videoUrl: data.videoUrl || prev.videoUrl,
+        description: data.description || prev.description,
         store: data.store || prev.store,
         price: data.price
           ? data.price.toFixed(2).replace(".", ",")
           : prev.price,
+        rating: data.rating ? String(data.rating) : prev.rating,
+        reviewCount: data.reviewCount
+          ? String(data.reviewCount)
+          : prev.reviewCount,
+        reviews:
+          data.reviews && data.reviews.length > 0 ? data.reviews : prev.reviews,
       }));
 
       if (data.warning) {
@@ -130,11 +173,46 @@ export function AdminClient() {
     } catch {
       setFeedback({
         type: "error",
-        text: "Erro de rede ao tentar buscar OpenGraph. Preencha manualmente.",
+        text: "Erro de rede ao tentar buscar dados. Preencha manualmente.",
       });
     } finally {
       setScraping(false);
     }
+  };
+
+  const handleAddReview = () => {
+    if (!newRevComment.trim()) return;
+    if (form.reviews.length >= MAX_REVIEWS) {
+      setFeedback({
+        type: "info",
+        text: `Limite de ${MAX_REVIEWS} avaliações por produto atingido.`,
+      });
+      return;
+    }
+    const parsedRating = Math.min(
+      5,
+      Math.max(1, Number.parseInt(newRevRating, 10) || 5)
+    );
+    const photos = newRevPhotos
+      .split(/[\s,]+/)
+      .map((u) => u.trim())
+      .filter((u) => /^https?:\/\//i.test(u))
+      .slice(0, 4);
+    const review: ProductReview = {
+      author: newRevAuthor.trim() || "Comprador verificado",
+      rating: parsedRating,
+      comment: newRevComment.trim(),
+      date: "recente",
+      photos: photos.length > 0 ? photos : undefined,
+    };
+    setForm((prev) => ({
+      ...prev,
+      reviews: [review, ...prev.reviews].slice(0, MAX_REVIEWS),
+    }));
+    setNewRevAuthor("");
+    setNewRevComment("");
+    setNewRevPhotos("");
+    setNewRevRating("5");
   };
 
   const handleSubmit = (event: React.FormEvent) => {
@@ -145,6 +223,18 @@ export function AdminClient() {
     const parsedOldPrice = form.oldPrice.trim()
       ? parseBrPrice(form.oldPrice)
       : undefined;
+    const parsedRatingRaw = Number.parseFloat(form.rating.replace(",", "."));
+    const parsedRating =
+      Number.isFinite(parsedRatingRaw) &&
+      parsedRatingRaw >= 0 &&
+      parsedRatingRaw <= 5
+        ? Number(parsedRatingRaw.toFixed(1))
+        : undefined;
+    const parsedReviewCountRaw = Number.parseInt(form.reviewCount, 10);
+    const parsedReviewCount =
+      Number.isFinite(parsedReviewCountRaw) && parsedReviewCountRaw >= 0
+        ? parsedReviewCountRaw
+        : undefined;
 
     if (!form.title.trim()) {
       setFeedback({ type: "error", text: "Informe o título do produto." });
@@ -165,13 +255,21 @@ export function AdminClient() {
       return;
     }
 
+    const images = buildImagesList(form.imageUrl, form.extraImages);
+
     const payload = {
       title: form.title.trim(),
-      imageUrl: form.imageUrl.trim(),
+      imageUrl: images[0] || "",
+      images,
+      videoUrl: form.videoUrl.trim() || undefined,
+      description: form.description.trim() || form.curatorNote.trim() || "",
       category: form.category,
       store: form.store,
       price: parsedPrice,
       oldPrice: parsedOldPrice,
+      rating: parsedRating,
+      reviewCount: parsedReviewCount,
+      reviews: form.reviews.length > 0 ? form.reviews : undefined,
       affiliateUrl: form.affiliateUrl.trim(),
       curatorNote: form.curatorNote.trim() || undefined,
       active: true,
@@ -197,17 +295,30 @@ export function AdminClient() {
   const handleEdit = (product: Product) => {
     setEditingId(product.id);
     setScrapeUrl(product.affiliateUrl);
+    const [firstImg, ...otherImgs] =
+      product.images.length > 0
+        ? product.images
+        : product.imageUrl
+        ? [product.imageUrl]
+        : [];
     setForm({
       affiliateUrl: product.affiliateUrl,
-      imageUrl: product.imageUrl,
+      imageUrl: firstImg || "",
+      extraImages: otherImgs.join("\n"),
+      videoUrl: product.videoUrl || "",
       title: product.title,
+      description: product.description || "",
       category: product.category,
       store: product.store,
       price: product.price.toFixed(2).replace(".", ","),
       oldPrice: product.oldPrice
         ? product.oldPrice.toFixed(2).replace(".", ",")
         : "",
+      rating: product.rating !== undefined ? String(product.rating) : "",
+      reviewCount:
+        product.reviewCount !== undefined ? String(product.reviewCount) : "",
       curatorNote: product.curatorNote || "",
+      reviews: product.reviews || [],
     });
     setFeedback({
       type: "info",
@@ -228,24 +339,38 @@ export function AdminClient() {
     }
   };
 
-  const previewProduct: Product = React.useMemo(
-    () => ({
+  const previewProduct: Product = React.useMemo(() => {
+    const images = buildImagesList(form.imageUrl, form.extraImages);
+    const parsedRating = Number.parseFloat(form.rating.replace(",", "."));
+    const parsedCount = Number.parseInt(form.reviewCount, 10);
+    return {
       id: editingId || "preview",
       title: form.title || "Nome do produto em oferta",
-      imageUrl: form.imageUrl,
+      imageUrl: images[0] || "",
+      images,
+      videoUrl: form.videoUrl || undefined,
+      description: form.description || "",
       category: form.category,
       store: form.store,
       price: parseBrPrice(form.price) ?? 0,
       oldPrice: form.oldPrice ? parseBrPrice(form.oldPrice) : undefined,
+      rating:
+        Number.isFinite(parsedRating) && parsedRating >= 0 && parsedRating <= 5
+          ? parsedRating
+          : undefined,
+      reviewCount:
+        Number.isFinite(parsedCount) && parsedCount >= 0
+          ? parsedCount
+          : undefined,
+      reviews: form.reviews,
       affiliateUrl: form.affiliateUrl || "#",
       curatorNote: form.curatorNote || undefined,
       active: true,
       clicks: 0,
       createdAt: "",
       updatedAt: "",
-    }),
-    [editingId, form]
-  );
+    };
+  }, [editingId, form]);
 
   const filteredList = React.useMemo(() => {
     const query = listFilter.trim().toLowerCase();
@@ -259,8 +384,7 @@ export function AdminClient() {
   }, [products, listFilter]);
 
   return (
-    <div className="min-h-screen bg-[#FAFAFA]">
-      {/* Topbar Admin */}
+    <div className="min-h-screen bg-[#F5F5F5]">
       <header className="sticky top-0 z-30 h-[60px] border-b border-[#E4E4E7] bg-white">
         <div className="mx-auto flex h-full max-w-7xl items-center justify-between px-4 sm:px-6">
           <div className="flex items-center gap-3">
@@ -276,7 +400,7 @@ export function AdminClient() {
                 {SITE_CONFIG.brandName} · Painel Admin
               </h1>
               <p className="text-[11px] text-[#71717A]">
-                Cole o link de afiliado, revise e publique
+                Cole o link de afiliado, revise galeria/avaliações e publique
               </p>
             </div>
           </div>
@@ -292,7 +416,6 @@ export function AdminClient() {
       </header>
 
       <main className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6">
-        {/* Topo: Captura rápida */}
         <Card className="p-4 sm:p-5">
           <form
             onSubmit={handleScrape}
@@ -331,7 +454,6 @@ export function AdminClient() {
           ) : null}
         </Card>
 
-        {/* Meio: Formulário + Live Preview */}
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           <Card className="p-5 lg:col-span-7">
             <div className="mb-4 flex items-center justify-between">
@@ -369,16 +491,48 @@ export function AdminClient() {
                 />
               </div>
 
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1.5 block text-xs font-medium text-[#09090B]">
+                    URL da foto principal
+                  </label>
+                  <Input
+                    value={form.imageUrl}
+                    onChange={(e) =>
+                      setForm((prev) => ({ ...prev, imageUrl: e.target.value }))
+                    }
+                    placeholder="https://..."
+                  />
+                </div>
+                <div>
+                  <label className="mb-1.5 block text-xs font-medium text-[#09090B]">
+                    URL de vídeo (opcional)
+                  </label>
+                  <Input
+                    value={form.videoUrl}
+                    onChange={(e) =>
+                      setForm((prev) => ({ ...prev, videoUrl: e.target.value }))
+                    }
+                    placeholder="YouTube ou link .mp4"
+                  />
+                </div>
+              </div>
+
               <div>
                 <label className="mb-1.5 block text-xs font-medium text-[#09090B]">
-                  URL da imagem
+                  Fotos adicionais da galeria (1 URL por linha, opcional)
                 </label>
-                <Input
-                  value={form.imageUrl}
+                <textarea
+                  rows={2}
+                  value={form.extraImages}
                   onChange={(e) =>
-                    setForm((prev) => ({ ...prev, imageUrl: e.target.value }))
+                    setForm((prev) => ({
+                      ...prev,
+                      extraImages: e.target.value,
+                    }))
                   }
-                  placeholder="https://..."
+                  placeholder={"https://.../foto-2.jpg\nhttps://.../foto-3.jpg"}
+                  className="w-full rounded-lg border border-[#E4E4E7] bg-white px-3 py-2 text-xs text-[#09090B] placeholder:text-[#71717A] focus-visible:border-[#09090B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#09090B]/10"
                 />
               </div>
 
@@ -425,7 +579,7 @@ export function AdminClient() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                 <div>
                   <label className="mb-1.5 block text-xs font-medium text-[#09090B]">
                     Preço atual (R$)
@@ -442,7 +596,7 @@ export function AdminClient() {
 
                 <div>
                   <label className="mb-1.5 block text-xs font-medium text-[#09090B]">
-                    Preço antigo (opcional)
+                    Preço antigo
                   </label>
                   <Input
                     value={form.oldPrice}
@@ -450,6 +604,35 @@ export function AdminClient() {
                       setForm((prev) => ({ ...prev, oldPrice: e.target.value }))
                     }
                     placeholder="349,90"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1.5 block text-xs font-medium text-[#09090B]">
+                    Nota (0 a 5)
+                  </label>
+                  <Input
+                    value={form.rating}
+                    onChange={(e) =>
+                      setForm((prev) => ({ ...prev, rating: e.target.value }))
+                    }
+                    placeholder="4.8"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1.5 block text-xs font-medium text-[#09090B]">
+                    Qtd. avaliações
+                  </label>
+                  <Input
+                    value={form.reviewCount}
+                    onChange={(e) =>
+                      setForm((prev) => ({
+                        ...prev,
+                        reviewCount: e.target.value,
+                      }))
+                    }
+                    placeholder="320"
                   />
                 </div>
               </div>
@@ -490,6 +673,114 @@ export function AdminClient() {
                 />
               </div>
 
+              <div>
+                <label className="mb-1.5 block text-xs font-medium text-[#09090B]">
+                  Descrição completa do produto
+                </label>
+                <textarea
+                  rows={4}
+                  value={form.description}
+                  onChange={(e) =>
+                    setForm((prev) => ({
+                      ...prev,
+                      description: e.target.value,
+                    }))
+                  }
+                  placeholder="Detalhes técnicos, diferenciais, autonomia de bateria, compatibilidade..."
+                  className="w-full rounded-lg border border-[#E4E4E7] bg-white px-3 py-2 text-sm text-[#09090B] placeholder:text-[#71717A] focus-visible:border-[#09090B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#09090B]/10"
+                />
+              </div>
+
+              {/* Editor leve de avaliações */}
+              <div className="rounded-lg border border-[#E4E4E7] bg-[#FAFAFA] p-3.5">
+                <p className="mb-2 text-xs font-semibold text-[#09090B]">
+                  Avaliações de compradores ({form.reviews.length})
+                </p>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-12">
+                  <Input
+                    value={newRevAuthor}
+                    onChange={(e) => setNewRevAuthor(e.target.value)}
+                    placeholder="Nome (ex.: Lucas M.)"
+                    className="h-9 text-xs sm:col-span-4"
+                  />
+                  <Select
+                    value={newRevRating}
+                    onChange={(e) => setNewRevRating(e.target.value)}
+                    className="h-9 text-xs sm:col-span-3"
+                  >
+                    <option value="5">5 estrelas</option>
+                    <option value="4">4 estrelas</option>
+                    <option value="3">3 estrelas</option>
+                    <option value="2">2 estrelas</option>
+                    <option value="1">1 estrela</option>
+                  </Select>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={handleAddReview}
+                    className="h-9 sm:col-span-5"
+                  >
+                    Adicionar avaliação
+                  </Button>
+                </div>
+                <Input
+                  value={newRevComment}
+                  onChange={(e) => setNewRevComment(e.target.value)}
+                  placeholder="Comentário do comprador..."
+                  className="mt-2 h-9 text-xs"
+                />
+                <Input
+                  value={newRevPhotos}
+                  onChange={(e) => setNewRevPhotos(e.target.value)}
+                  placeholder="URLs das fotos da avaliação (opcional, separadas por vírgula ou espaço)"
+                  className="mt-2 h-9 text-xs"
+                />
+
+                {form.reviews.length > 0 ? (
+                  <ul className="mt-3 space-y-1.5">
+                    {form.reviews.map((rev, idx) => (
+                      <li
+                        key={idx}
+                        className="flex items-start justify-between gap-2 rounded-md border border-[#E4E4E7] bg-white px-2.5 py-2 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <span className="font-medium text-[#09090B]">
+                            {rev.author}
+                          </span>{" "}
+                          <span className="inline-flex items-center gap-0.5 text-amber-500">
+                            <Star
+                              className="h-3 w-3 fill-amber-500"
+                              strokeWidth={1.75}
+                            />
+                            {rev.rating}
+                          </span>
+                          {rev.photos && rev.photos.length > 0 ? (
+                            <span className="ml-2 text-[11px] text-[#059669]">
+                              · {rev.photos.length}{" "}
+                              {rev.photos.length === 1 ? "foto" : "fotos"}
+                            </span>
+                          ) : null}
+                          <p className="mt-0.5 text-[#71717A]">{rev.comment}</p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setForm((prev) => ({
+                              ...prev,
+                              reviews: prev.reviews.filter((_, i) => i !== idx),
+                            }))
+                          }
+                          aria-label="Remover avaliação"
+                          className="cursor-pointer p-1 text-[#71717A] hover:text-red-600"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+              </div>
+
               <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
                 <Button
                   variant="outline"
@@ -510,34 +801,36 @@ export function AdminClient() {
             </form>
           </Card>
 
-          {/* Live Preview real do Card */}
           <div className="lg:col-span-5">
-            <div className="mb-2.5 flex items-center justify-between">
-              <span className="text-xs font-semibold uppercase tracking-wide text-[#71717A]">
-                Live Preview
-              </span>
-              <span className="text-[11px] text-[#71717A]">
-                Idêntico ao card da vitrine
-              </span>
-            </div>
-
-            {scraping ? (
-              <Card className="mx-auto max-w-xs p-4">
-                <Skeleton className="mb-3.5 aspect-square w-full" />
-                <Skeleton className="mb-2 h-3 w-1/2" />
-                <Skeleton className="mb-4 h-9 w-full" />
-                <Skeleton className="mb-3 h-7 w-1/2" />
-                <Skeleton className="h-11 w-full" />
-              </Card>
-            ) : (
-              <div className="mx-auto max-w-xs">
-                <ProductCard product={previewProduct} previewMode />
+            <div className="sticky top-[76px]">
+              <div className="mb-2.5 flex items-center justify-between">
+                <span className="text-xs font-semibold text-[#09090B]">
+                  Live Preview
+                </span>
+                <span className="text-[11px] text-[#71717A]">
+                  {previewProduct.images.length}{" "}
+                  {previewProduct.images.length === 1 ? "foto" : "fotos"}
+                  {previewProduct.videoUrl ? " · vídeo" : ""}
+                </span>
               </div>
-            )}
+
+              {scraping ? (
+                <Card className="mx-auto max-w-xs p-4">
+                  <Skeleton className="mb-3.5 aspect-square w-full" />
+                  <Skeleton className="mb-2 h-3 w-1/2" />
+                  <Skeleton className="mb-4 h-9 w-full" />
+                  <Skeleton className="mb-3 h-7 w-1/2" />
+                  <Skeleton className="h-11 w-full" />
+                </Card>
+              ) : (
+                <div className="mx-auto max-w-xs">
+                  <ProductCard product={previewProduct} previewMode />
+                </div>
+              )}
+            </div>
           </div>
         </div>
 
-        {/* Base: Lista de ofertas publicadas */}
         <Card className="overflow-hidden">
           <div className="flex flex-col gap-3 border-b border-[#E4E4E7] p-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
@@ -545,7 +838,7 @@ export function AdminClient() {
                 Ofertas publicadas ({products.length})
               </h2>
               <p className="text-xs text-[#71717A]">
-                Pause itens expirados ou edite preços rapidamente.
+                Pause itens expirados ou edite preços e galeria rapidamente.
               </p>
             </div>
             <div className="relative w-full sm:w-64">
@@ -574,10 +867,9 @@ export function AdminClient() {
             </div>
           ) : (
             <>
-              {/* Tabela Desktop */}
               <div className="hidden overflow-x-auto md:block">
                 <table className="w-full text-left text-sm">
-                  <thead className="border-b border-[#E4E4E7] bg-[#FAFAFA] text-[11px] font-semibold uppercase tracking-wide text-[#71717A]">
+                  <thead className="border-b border-[#E4E4E7] bg-[#FAFAFA] text-[11px] font-semibold text-[#71717A]">
                     <tr>
                       <th className="px-4 py-3">Produto</th>
                       <th className="px-4 py-3">Loja</th>
@@ -610,11 +902,15 @@ export function AdminClient() {
                               )}
                             </div>
                             <div className="min-w-0">
-                              <p className="truncate font-medium text-[#09090B]">
+                              <Link
+                                href={`/produto/${item.id}`}
+                                className="block truncate font-medium text-[#09090B] hover:underline"
+                              >
                                 {item.title}
-                              </p>
+                              </Link>
                               <p className="text-xs text-[#71717A]">
-                                {item.category}
+                                {item.category} · {item.images.length}{" "}
+                                {item.images.length === 1 ? "foto" : "fotos"}
                               </p>
                             </div>
                           </div>
@@ -681,7 +977,6 @@ export function AdminClient() {
                 </table>
               </div>
 
-              {/* Cards horizontais Mobile */}
               <div className="divide-y divide-[#E4E4E7] md:hidden">
                 {filteredList.map((item) => (
                   <div key={item.id} className="flex flex-col gap-3 p-4">
@@ -701,9 +996,12 @@ export function AdminClient() {
                         )}
                       </div>
                       <div className="min-w-0 flex-1">
-                        <p className="line-clamp-2 text-sm font-medium text-[#09090B]">
+                        <Link
+                          href={`/produto/${item.id}`}
+                          className="line-clamp-2 text-sm font-medium text-[#09090B] hover:underline"
+                        >
                           {item.title}
-                        </p>
+                        </Link>
                         <p className="mt-0.5 text-xs text-[#71717A]">
                           {getStoreLabel(item.store)} ·{" "}
                           <span className="font-price font-semibold text-[#09090B]">
