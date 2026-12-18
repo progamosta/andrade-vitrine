@@ -16,6 +16,14 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
+export function normalizeSearchText(text?: string | null): string {
+  return (text ?? "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim();
+}
+
 export type ImageSize = "thumb" | "card" | "full";
 
 const IMAGE_WIDTH: Record<ImageSize, number> = {

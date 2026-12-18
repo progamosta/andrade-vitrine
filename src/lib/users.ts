@@ -122,4 +122,59 @@ export const userStorage = {
     writeMap(map);
     return updated;
   },
+
+  async syncEnsureUser(input: {
+    email: string;
+    name?: string | null;
+    image?: string | null;
+  }): Promise<EnsureUserResult> {
+    try {
+      const res = await fetch("/api/users", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "ensure" }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as EnsureUserResult;
+        if (data.profile) {
+          const map = readMap();
+          map[normalizeEmail(data.profile.email)] = data.profile;
+          writeMap(map);
+          return data;
+        }
+      }
+    } catch {
+      // Fallback local
+    }
+    return this.ensureUser(input);
+  },
+
+  async syncPreferences(
+    email: string,
+    prefs: {
+      preferredCategories: CategoryType[];
+      preferredStores: StoreType[];
+    }
+  ): Promise<UserProfile | null> {
+    const localUpdated = this.updatePreferences(email, prefs);
+    try {
+      const res = await fetch("/api/users", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "preferences", ...prefs }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { profile?: UserProfile };
+        if (data.profile) {
+          const map = readMap();
+          map[normalizeEmail(data.profile.email)] = data.profile;
+          writeMap(map);
+          return data.profile;
+        }
+      }
+    } catch {
+      // Fallback local
+    }
+    return localUpdated;
+  },
 };

@@ -2,6 +2,8 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { signIn, useSession } from "next-auth/react";
 import {
   ArrowLeft,
   Check,
@@ -11,14 +13,17 @@ import {
   Copy,
   ExternalLink,
   Play,
+  Search,
   Send,
   ShieldCheck,
+  Star,
   Tag,
 } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StarRating } from "@/components/star-rating";
 import { ProductCard } from "@/components/product-card";
@@ -70,6 +75,9 @@ interface ProductDetailClientProps {
 }
 
 export function ProductDetailClient({ productId }: ProductDetailClientProps) {
+  const router = useRouter();
+  const { data: session } = useSession();
+
   const [product, setProduct] = React.useState<Product | null>(null);
   const [related, setRelated] = React.useState<Product[]>([]);
   const [hydrated, setHydrated] = React.useState(false);
@@ -77,30 +85,58 @@ export function ProductDetailClient({ productId }: ProductDetailClientProps) {
   const [activeIndex, setActiveIndex] = React.useState(0);
   const [copied, setCopied] = React.useState(false);
   const [lightboxPhoto, setLightboxPhoto] = React.useState<string | null>(null);
+  const [headerSearch, setHeaderSearch] = React.useState("");
+
+  // Estado do formulário de avaliação/comentário
+  const [reviewRating, setReviewRating] = React.useState(5);
+  const [reviewComment, setReviewComment] = React.useState("");
+  const [reviewPhotos, setReviewPhotos] = React.useState("");
+  const [submittingReview, setSubmittingReview] = React.useState(false);
+  const [reviewFeedback, setReviewFeedback] = React.useState<{
+    type: "error" | "success";
+    text: string;
+  } | null>(null);
 
   React.useEffect(() => {
-    const found = productStorage.getById(productId);
-    setProduct(found);
+    const updateRelated = (target: Product | null, pool: Product[]) => {
+      if (!target) {
+        setRelated([]);
+        return;
+      }
+      const othersPool = pool.filter((item) => item.id !== target.id);
+      const sameCategory = othersPool.filter(
+        (item) => item.category === target.category
+      );
+      const others = othersPool.filter(
+        (item) => item.category !== target.category
+      );
+      setRelated([...sameCategory, ...others].slice(0, 4));
+    };
+
+    const foundLocal = productStorage.getById(productId);
+    setProduct(foundLocal);
     setActiveIndex(0);
     setCopied(false);
     setLightboxPhoto(null);
-
-    if (found) {
-      const allActive = productStorage
-        .getActive()
-        .filter((item) => item.id !== found.id);
-      const sameCategory = allActive.filter(
-        (item) => item.category === found.category
-      );
-      const others = allActive.filter(
-        (item) => item.category !== found.category
-      );
-      setRelated([...sameCategory, ...others].slice(0, 4));
-    } else {
-      setRelated([]);
-    }
-
+    setReviewFeedback(null);
+    updateRelated(foundLocal, productStorage.getActive());
     setHydrated(true);
+
+    let cancelled = false;
+    void Promise.all([
+      productStorage.fetchById(productId),
+      productStorage.syncActive(),
+    ]).then(([freshProduct, freshActive]) => {
+      if (cancelled) return;
+      if (freshProduct) {
+        setProduct(freshProduct);
+        updateRelated(freshProduct, freshActive);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
   }, [productId]);
 
   const mediaItems: MediaItem[] = React.useMemo(() => {
@@ -155,11 +191,63 @@ export function ProductDetailClient({ productId }: ProductDetailClientProps) {
       : "Comprar no Mercado Livre"
     : "Comprar";
 
+  const handleHeaderSearch = (event: React.FormEvent) => {
+    event.preventDefault();
+    const q = headerSearch.trim();
+    router.push(q ? `/?q=${encodeURIComponent(q)}` : "/");
+  };
+
+  const handleSubmitReview = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!product) return;
+    setReviewFeedback(null);
+
+    if (reviewComment.trim().length < 3) {
+      setReviewFeedback({
+        type: "error",
+        text: "Escreva um comentário com pelo menos 3 caracteres.",
+      });
+      return;
+    }
+
+    setSubmittingReview(true);
+    const photos = reviewPhotos
+      .split(/[\s,]+/)
+      .map((u) => u.trim())
+      .filter((u) => /^https?:\/\//i.test(u))
+      .slice(0, 4);
+
+    const res = await productStorage.addReview(product.id, {
+      rating: reviewRating,
+      comment: reviewComment.trim(),
+      photos: photos.length > 0 ? photos : undefined,
+    });
+
+    setSubmittingReview(false);
+
+    if (res.error || !res.product) {
+      setReviewFeedback({
+        type: "error",
+        text: res.error || "Não foi possível publicar sua avaliação.",
+      });
+      return;
+    }
+
+    setProduct(res.product);
+    setReviewComment("");
+    setReviewPhotos("");
+    setReviewRating(5);
+    setReviewFeedback({
+      type: "success",
+      text: "Avaliação publicada com sucesso!",
+    });
+  };
+
   return (
     <div className="flex min-h-screen flex-col bg-[#F5F5F5]">
       <header className="sticky top-0 z-30 h-16 border-b border-zinc-200/80 bg-white">
         <div className="mx-auto flex h-full max-w-7xl items-center justify-between gap-3 px-4 sm:px-6">
-          <div className="flex items-center gap-3">
+          <div className="flex shrink-0 items-center gap-3">
             <Link
               href="/"
               className="flex items-center gap-2 font-price text-xl font-bold tracking-[-0.03em] text-zinc-900"
@@ -170,22 +258,39 @@ export function ProductDetailClient({ productId }: ProductDetailClientProps) {
               <span>{SITE_CONFIG.brandName}</span>
             </Link>
 
-            <span className="hidden h-5 w-px bg-zinc-200 sm:inline-block" />
+            <span className="hidden h-5 w-px bg-zinc-200 md:inline-block" />
 
             <Link
               href="/"
-              className="hidden items-center gap-1.5 text-xs font-medium text-zinc-500 transition-colors hover:text-zinc-900 sm:inline-flex"
+              className="hidden items-center gap-1.5 text-xs font-medium text-zinc-500 transition-colors hover:text-zinc-900 md:inline-flex"
             >
               <ArrowLeft className="h-3.5 w-3.5" strokeWidth={1.75} />
-              Voltar para ofertas
+              Ofertas
             </Link>
           </div>
+
+          <form
+            onSubmit={handleHeaderSearch}
+            className="relative mx-auto w-full max-w-md"
+          >
+            <Search
+              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400"
+              strokeWidth={1.75}
+            />
+            <Input
+              value={headerSearch}
+              onChange={(e) => setHeaderSearch(e.target.value)}
+              placeholder="Buscar outro produto..."
+              aria-label="Buscar na vitrine"
+              className="h-9 rounded-lg border-zinc-200 bg-zinc-100/80 pl-9 pr-3 text-xs focus-visible:bg-white sm:text-sm"
+            />
+          </form>
 
           <a
             href={SITE_CONFIG.telegramUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-zinc-200/80 bg-white px-3 text-xs font-medium text-zinc-900 hover:bg-zinc-50"
+            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-zinc-200/80 bg-white px-3 text-xs font-medium text-zinc-900 hover:bg-zinc-50"
           >
             <Send className="h-3.5 w-3.5 text-[#059669]" strokeWidth={1.75} />
             <span className="hidden sm:inline">Grupo no Telegram</span>
@@ -645,19 +750,108 @@ export function ProductDetailClient({ productId }: ProductDetailClientProps) {
                 </div>
               ) : (
                 <p className="text-sm text-zinc-500">
-                  Ainda não há comentários importados para esta oferta. Você
-                  pode consultar as avaliações completas clicando em{" "}
-                  <a
-                    href={product.affiliateUrl}
-                    target="_blank"
-                    rel="noopener noreferrer sponsored"
-                    className="font-medium text-[#059669] hover:underline"
-                  >
-                    {buyCtaLabel}
-                  </a>
-                  .
+                  Ainda não há comentários para esta oferta. Seja o primeiro a
+                  avaliar abaixo ou confira na loja parceira.
                 </p>
               )}
+
+              {/* Formulário para usuário logado enviar comentário/avaliação */}
+              <div className="mt-6 border-t border-zinc-100 pt-5">
+                {session?.user ? (
+                  <form onSubmit={handleSubmitReview} className="space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-xs font-semibold text-zinc-900">
+                        Deixe sua opinião como{" "}
+                        <span className="text-[#059669]">
+                          {session.user.name || session.user.email}
+                        </span>
+                      </p>
+                      <div
+                        className="inline-flex items-center gap-1"
+                        role="radiogroup"
+                        aria-label="Sua nota"
+                      >
+                        {[1, 2, 3, 4, 5].map((star) => (
+                          <button
+                            key={star}
+                            type="button"
+                            onClick={() => setReviewRating(star)}
+                            aria-label={`${star} ${
+                              star === 1 ? "estrela" : "estrelas"
+                            }`}
+                            className="cursor-pointer p-0.5 transition-transform hover:scale-110"
+                          >
+                            <Star
+                              strokeWidth={1.75}
+                              className={cn(
+                                "h-5 w-5",
+                                star <= reviewRating
+                                  ? "fill-amber-400 text-amber-400"
+                                  : "fill-transparent text-zinc-300"
+                              )}
+                            />
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <textarea
+                      rows={2}
+                      value={reviewComment}
+                      onChange={(e) => setReviewComment(e.target.value)}
+                      placeholder="Conte o que achou deste produto ou da oferta..."
+                      className="w-full rounded-xl border border-zinc-200 bg-zinc-50/50 px-3.5 py-2.5 text-sm text-zinc-900 placeholder:text-zinc-400 focus-visible:border-zinc-900 focus-visible:bg-white focus-visible:outline-none"
+                    />
+
+                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                      <Input
+                        value={reviewPhotos}
+                        onChange={(e) => setReviewPhotos(e.target.value)}
+                        placeholder="Links de fotos (opcional, separados por vírgula)"
+                        className="h-9 flex-1 text-xs"
+                      />
+                      <Button
+                        type="submit"
+                        size="sm"
+                        disabled={submittingReview}
+                        className="h-9 shrink-0"
+                      >
+                        {submittingReview ? "Enviando..." : "Publicar avaliação"}
+                      </Button>
+                    </div>
+
+                    {reviewFeedback ? (
+                      <p
+                        className={
+                          reviewFeedback.type === "error"
+                            ? "text-xs font-medium text-red-600"
+                            : "text-xs font-medium text-[#059669]"
+                        }
+                      >
+                        {reviewFeedback.text}
+                      </p>
+                    ) : null}
+                  </form>
+                ) : (
+                  <div className="flex flex-col items-start justify-between gap-3 rounded-xl border border-zinc-200/70 bg-zinc-50 p-4 sm:flex-row sm:items-center">
+                    <div>
+                      <p className="text-xs font-semibold text-zinc-900">
+                        Comprou ou conhece este produto?
+                      </p>
+                      <p className="text-xs text-zinc-500">
+                        Entre com sua conta Google para publicar sua avaliação e fotos.
+                      </p>
+                    </div>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => signIn("google")}
+                    >
+                      Entrar com Google
+                    </Button>
+                  </div>
+                )}
+              </div>
             </Card>
 
             {/* Outras ofertas relacionadas */}

@@ -58,5 +58,7 @@ export interface ScrapeResult {
   rating?: number;
   reviewCount?: number;
   reviews?: ProductReview[];
+  resolvedUrl?: string;
+  warnings?: string[];
   warning?: string;
 }

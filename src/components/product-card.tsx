@@ -82,7 +82,13 @@ export function ProductCard({
           </div>
 
           <div className="mt-0.5 flex flex-wrap items-center gap-2">
-            <PriceTag value={product.price} size="md" />
+            {product.price > 0 ? (
+              <PriceTag value={product.price} size="md" />
+            ) : (
+              <span className="text-sm font-medium text-zinc-500">
+                Consultar preço
+              </span>
+            )}
             {discountPercent && discountPercent > 0 ? (
               <span className="font-price inline-flex items-center rounded bg-emerald-50 px-1.5 py-0.5 text-[11px] font-semibold text-[#059669]">
                 {discountPercent}% OFF

@@ -8,6 +8,7 @@ import {
   ImageOff,
   Pencil,
   Plus,
+  RefreshCw,
   Search,
   Star,
   Trash2,
@@ -77,6 +78,9 @@ export function AdminClient() {
 
   const [scrapeUrl, setScrapeUrl] = React.useState("");
   const [scraping, setScraping] = React.useState(false);
+  const [submitting, setSubmitting] = React.useState(false);
+  const [refreshingId, setRefreshingId] = React.useState<string | null>(null);
+  const [scrapeWarnings, setScrapeWarnings] = React.useState<string[]>([]);
   const [feedback, setFeedback] = React.useState<{
     type: "info" | "error" | "success";
     text: string;
@@ -95,6 +99,10 @@ export function AdminClient() {
   React.useEffect(() => {
     setProducts(productStorage.getAll());
     setHydrated(true);
+
+    void productStorage.syncAllAdmin().then((fresh) => {
+      setProducts(fresh);
+    });
   }, []);
 
   const buildImagesList = (mainUrl: string, extraText: string): string[] => {
@@ -113,6 +121,7 @@ export function AdminClient() {
 
     setScraping(true);
     setFeedback(null);
+    setScrapeWarnings([]);
 
     const detectedLocally = detectStoreFromUrl(target);
     setForm((prev) => ({
@@ -154,6 +163,9 @@ export function AdminClient() {
         price: data.price
           ? data.price.toFixed(2).replace(".", ",")
           : prev.price,
+        oldPrice: data.oldPrice
+          ? data.oldPrice.toFixed(2).replace(".", ",")
+          : prev.oldPrice,
         rating: data.rating ? String(data.rating) : prev.rating,
         reviewCount: data.reviewCount
           ? String(data.reviewCount)
@@ -162,12 +174,23 @@ export function AdminClient() {
           data.reviews && data.reviews.length > 0 ? data.reviews : prev.reviews,
       }));
 
-      if (data.warning) {
-        setFeedback({ type: "info", text: data.warning });
+      const warningsList =
+        data.warnings && data.warnings.length > 0
+          ? data.warnings
+          : data.warning
+          ? [data.warning]
+          : [];
+      setScrapeWarnings(warningsList);
+
+      if (warningsList.length > 0) {
+        setFeedback({
+          type: "info",
+          text: "Captura concluída com observações. Revise os campos abaixo antes de publicar.",
+        });
       } else {
         setFeedback({
           type: "success",
-          text: "Dados capturados. Revise e clique em Publicar oferta.",
+          text: "Dados capturados com sucesso! Revise e clique em Publicar oferta.",
         });
       }
     } catch {
@@ -215,8 +238,9 @@ export function AdminClient() {
     setNewRevRating("5");
   };
 
-  const handleSubmit = (event: React.FormEvent) => {
+  const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (submitting) return;
     setFeedback(null);
 
     const parsedPrice = parseBrPrice(form.price);
@@ -247,49 +271,71 @@ export function AdminClient() {
       });
       return;
     }
-    if (!form.affiliateUrl.trim()) {
+    if (parsedOldPrice && parsedOldPrice <= parsedPrice) {
       setFeedback({
         type: "error",
-        text: "Informe o link final de afiliado.",
+        text: "O preço antigo deve ser maior que o preço atual.",
+      });
+      return;
+    }
+    if (!/^https?:\/\/.+/i.test(form.affiliateUrl.trim())) {
+      setFeedback({
+        type: "error",
+        text: "Informe um link final de afiliado válido (começando com http:// ou https://).",
       });
       return;
     }
 
     const images = buildImagesList(form.imageUrl, form.extraImages);
-
-    const payload = {
-      title: form.title.trim(),
-      imageUrl: images[0] || "",
-      images,
-      videoUrl: form.videoUrl.trim() || undefined,
-      description: form.description.trim() || form.curatorNote.trim() || "",
-      category: form.category,
-      store: form.store,
-      price: parsedPrice,
-      oldPrice: parsedOldPrice,
-      rating: parsedRating,
-      reviewCount: parsedReviewCount,
-      reviews: form.reviews.length > 0 ? form.reviews : undefined,
-      affiliateUrl: form.affiliateUrl.trim(),
-      curatorNote: form.curatorNote.trim() || undefined,
-      active: true,
-    };
-
-    if (editingId) {
-      productStorage.update(editingId, payload);
-      setProducts(productStorage.getAll());
-      setEditingId(null);
-      setForm(EMPTY_FORM);
-      setScrapeUrl("");
-      setFeedback({ type: "success", text: "Oferta atualizada com sucesso." });
+    const invalidImage = images.find((u) => !/^https?:\/\/.+/i.test(u));
+    if (invalidImage) {
+      setFeedback({
+        type: "error",
+        text: "Todas as URLs de imagem devem começar com http:// ou https://.",
+      });
       return;
     }
 
-    productStorage.create(payload);
-    setProducts(productStorage.getAll());
-    setForm(EMPTY_FORM);
-    setScrapeUrl("");
-    setFeedback({ type: "success", text: "Oferta publicada na vitrine." });
+    setSubmitting(true);
+    try {
+      const payload = {
+        title: form.title.trim(),
+        imageUrl: images[0] || "",
+        images,
+        videoUrl: form.videoUrl.trim() || undefined,
+        description: form.description.trim() || form.curatorNote.trim() || "",
+        category: form.category,
+        store: form.store,
+        price: parsedPrice,
+        oldPrice: parsedOldPrice,
+        rating: parsedRating,
+        reviewCount: parsedReviewCount,
+        reviews: form.reviews,
+        affiliateUrl: form.affiliateUrl.trim(),
+        curatorNote: form.curatorNote.trim() || undefined,
+        active: true,
+      };
+
+      if (editingId) {
+        await productStorage.update(editingId, payload);
+        setProducts(productStorage.getAll());
+        setEditingId(null);
+        setForm(EMPTY_FORM);
+        setScrapeUrl("");
+        setScrapeWarnings([]);
+        setFeedback({ type: "success", text: "Oferta atualizada com sucesso." });
+        return;
+      }
+
+      await productStorage.create(payload);
+      setProducts(productStorage.getAll());
+      setForm(EMPTY_FORM);
+      setScrapeUrl("");
+      setScrapeWarnings([]);
+      setFeedback({ type: "success", text: "Oferta publicada na vitrine." });
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const handleEdit = (product: Product) => {
@@ -327,15 +373,66 @@ export function AdminClient() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  const handleToggleActive = (id: string, checked: boolean) => {
-    setProducts(productStorage.toggleActive(id, checked));
+  const handleToggleActive = async (id: string, checked: boolean) => {
+    const updated = await productStorage.toggleActive(id, checked);
+    setProducts(updated);
   };
 
-  const handleDelete = (id: string) => {
-    setProducts(productStorage.remove(id));
+  const handleDelete = async (id: string) => {
+    const updated = await productStorage.remove(id);
+    setProducts(updated);
     if (editingId === id) {
       setEditingId(null);
       setForm(EMPTY_FORM);
+    }
+  };
+
+  const handleRefreshPrice = async (item: Product) => {
+    if (refreshingId) return;
+    setRefreshingId(item.id);
+    setFeedback(null);
+    setScrapeWarnings([]);
+    try {
+      const res = await fetch("/api/refresh-price", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ productId: item.id, url: item.affiliateUrl }),
+      });
+      const data = (await res.json()) as {
+        updated?: boolean;
+        product?: Product;
+        price?: number;
+        warnings?: string[];
+        error?: string;
+      };
+      if (!res.ok) {
+        setFeedback({
+          type: "error",
+          text: data.error || "Falha ao atualizar preço.",
+        });
+        return;
+      }
+      if (data.updated && data.price) {
+        await productStorage.syncAllAdmin();
+        setProducts(productStorage.getAll());
+        setFeedback({
+          type: "success",
+          text: `Preço de "${item.title}" atualizado para ${formatPrice(data.price)}.`,
+        });
+      } else {
+        setScrapeWarnings(data.warnings ?? []);
+        setFeedback({
+          type: "info",
+          text: "A loja não retornou o preço atualizado automaticamente. Edite manualmente se precisar.",
+        });
+      }
+    } catch {
+      setFeedback({
+        type: "error",
+        text: "Erro de rede ao consultar preço atual.",
+      });
+    } finally {
+      setRefreshingId(null);
     }
   };
 
@@ -451,6 +548,14 @@ export function AdminClient() {
             >
               {feedback.text}
             </p>
+          ) : null}
+
+          {scrapeWarnings.length > 0 ? (
+            <ul className="mt-2.5 space-y-1 rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs text-amber-900">
+              {scrapeWarnings.map((warn, idx) => (
+                <li key={idx}>• {warn}</li>
+              ))}
+            </ul>
           ) : null}
         </Card>
 
@@ -793,9 +898,13 @@ export function AdminClient() {
                 >
                   Limpar
                 </Button>
-                <Button type="submit">
+                <Button type="submit" disabled={submitting}>
                   <Plus className="h-4 w-4" strokeWidth={1.75} />
-                  {editingId ? "Salvar alterações" : "Publicar oferta"}
+                  {submitting
+                    ? "Salvando..."
+                    : editingId
+                    ? "Salvar alterações"
+                    : "Publicar oferta"}
                 </Button>
               </div>
             </form>
@@ -943,6 +1052,23 @@ export function AdminClient() {
                             <Button
                               variant="ghost"
                               size="icon"
+                              onClick={() => handleRefreshPrice(item)}
+                              disabled={refreshingId === item.id}
+                              aria-label="Atualizar preço"
+                              title="Atualizar preço na loja"
+                            >
+                              <RefreshCw
+                                className={
+                                  refreshingId === item.id
+                                    ? "h-4 w-4 animate-spin text-[#059669]"
+                                    : "h-4 w-4"
+                                }
+                                strokeWidth={1.75}
+                              />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="icon"
                               onClick={() => handleEdit(item)}
                               aria-label="Editar oferta"
                             >
@@ -1026,6 +1152,22 @@ export function AdminClient() {
                       </div>
 
                       <div className="flex items-center gap-1">
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => handleRefreshPrice(item)}
+                          disabled={refreshingId === item.id}
+                          aria-label="Atualizar preço"
+                        >
+                          <RefreshCw
+                            className={
+                              refreshingId === item.id
+                                ? "h-4 w-4 animate-spin text-[#059669]"
+                                : "h-4 w-4"
+                            }
+                            strokeWidth={1.75}
+                          />
+                        </Button>
                         <Button
                           variant="ghost"
                           size="icon"

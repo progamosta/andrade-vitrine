@@ -23,7 +23,7 @@ import { PreferencesModal } from "@/components/preferences-modal";
 import { SITE_CONFIG } from "@/lib/config";
 import { productStorage } from "@/lib/storage";
 import { userStorage, type UserProfile } from "@/lib/users";
-import { CATEGORIES, cn, getStoreLabel } from "@/lib/utils";
+import { CATEGORIES, cn, getStoreLabel, normalizeSearchText } from "@/lib/utils";
 import type {
   CategoryType,
   FilterCategory,
@@ -78,8 +78,18 @@ export function StorefrontClient() {
   const syncedEmailRef = React.useRef<string | null>(null);
 
   React.useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const initialQ = params.get("q");
+    if (initialQ) {
+      setSearch(initialQ);
+    }
+
     setProducts(productStorage.getActive());
     setHydrated(true);
+
+    void productStorage.syncActive().then((fresh) => {
+      setProducts(fresh);
+    });
   }, []);
 
   React.useEffect(() => {
@@ -96,23 +106,34 @@ export function StorefrontClient() {
     if (syncedEmailRef.current === email) return;
     syncedEmailRef.current = email;
 
-    const { profile, isNew } = userStorage.ensureUser({
-      email,
-      name: session.user?.name,
-      image: session.user?.image,
-    });
+    let cancelled = false;
+    void userStorage
+      .syncEnsureUser({
+        email,
+        name: session.user?.name,
+        image: session.user?.image,
+      })
+      .then(({ profile, isNew }) => {
+        if (cancelled) return;
+        setUserProfile(profile);
 
-    setUserProfile(profile);
+        if (isNew) {
+          setIsOnboarding(true);
+          setPrefsModalOpen(true);
+        } else if (
+          profile.preferredCategories.length > 0 ||
+          profile.preferredStores.length > 0
+        ) {
+          const params = new URLSearchParams(window.location.search);
+          if (!params.get("q")) {
+            setCategory("Para você");
+          }
+        }
+      });
 
-    if (isNew) {
-      setIsOnboarding(true);
-      setPrefsModalOpen(true);
-    } else if (
-      profile.preferredCategories.length > 0 ||
-      profile.preferredStores.length > 0
-    ) {
-      setCategory("Para você");
-    }
+    return () => {
+      cancelled = true;
+    };
   }, [session, sessionStatus]);
 
   React.useEffect(() => {
@@ -157,7 +178,9 @@ export function StorefrontClient() {
   }, [hasSavedPreferences]);
 
   const filteredProducts = React.useMemo(() => {
-    const query = search.trim().toLowerCase();
+    const normalizedQuery = normalizeSearchText(search);
+    const terms = normalizedQuery ? normalizedQuery.split(/\s+/).filter(Boolean) : [];
+
     const list = products.filter((item) => {
       if (category === "Para você" && userProfile) {
         const matchesPrefCat =
@@ -171,13 +194,12 @@ export function StorefrontClient() {
         if (item.category !== category) return false;
       }
 
-      if (!query) return true;
-      return (
-        item.title.toLowerCase().includes(query) ||
-        item.category.toLowerCase().includes(query) ||
-        item.description.toLowerCase().includes(query) ||
-        getStoreLabel(item.store).toLowerCase().includes(query)
+      if (terms.length === 0) return true;
+
+      const haystack = normalizeSearchText(
+        `${item.title ?? ""} ${item.category ?? ""} ${item.description ?? ""} ${item.curatorNote ?? ""} ${getStoreLabel(item.store)}`
       );
+      return terms.every((term) => haystack.includes(term));
     });
 
     if (sort === "menor_preco") {
@@ -203,16 +225,18 @@ export function StorefrontClient() {
     preferredStores: StoreType[];
   }) => {
     if (!userProfile) return;
-    const updated = userStorage.updatePreferences(userProfile.email, prefs);
-    if (!updated) return;
+    void userStorage
+      .syncPreferences(userProfile.email, prefs)
+      .then((updated) => {
+        if (!updated) return;
+        setUserProfile(updated);
+        setIsOnboarding(false);
 
-    setUserProfile(updated);
-    setIsOnboarding(false);
-
-    const hasAny =
-      updated.preferredCategories.length > 0 ||
-      updated.preferredStores.length > 0;
-    setCategory(hasAny ? "Para você" : "Todos");
+        const hasAny =
+          updated.preferredCategories.length > 0 ||
+          updated.preferredStores.length > 0;
+        setCategory(hasAny ? "Para você" : "Todos");
+      });
   };
 
   const firstName =
@@ -236,7 +260,13 @@ export function StorefrontClient() {
           </Link>
 
           {/* Barra de busca dominante estilo marketplace */}
-          <div className="relative mx-auto w-full max-w-2xl">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              searchInputRef.current?.blur();
+            }}
+            className="relative mx-auto w-full max-w-2xl"
+          >
             <Search
               className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#71717A]"
               strokeWidth={1.75}
@@ -244,7 +274,13 @@ export function StorefrontClient() {
             <Input
               ref={searchInputRef}
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => {
+                const next = e.target.value;
+                if (!search && next.trim() && category !== "Todos") {
+                  setCategory("Todos");
+                }
+                setSearch(next);
+              }}
               placeholder="Buscar produtos, marcas ou lojas (ex.: Sony, SSD, Amazon)..."
               aria-label="Buscar ofertas"
               className="h-10 rounded-xl border-[#E4E4E7] bg-[#F5F5F5] pl-10 pr-12 text-sm transition-colors focus-visible:bg-white"
@@ -263,7 +299,7 @@ export function StorefrontClient() {
                 /
               </kbd>
             )}
-          </div>
+          </form>
 
           {/* Ações direita: Telegram + Conta Google */}
           <div className="flex shrink-0 items-center gap-2">
